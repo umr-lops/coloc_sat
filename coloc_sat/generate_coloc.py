@@ -18,6 +18,21 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 
+def _has_common_area(coloc_ds):
+    """
+    True if the co-location dataset has a common zone with a strictly positive area.
+
+    The written common zone (`polygon_common_zone`) can degenerate to a POINT or a
+    LINESTRING (area 0) when the two footprints only touch, e.g. a SAR swath against
+    the edge of a daily regular grid cell.
+    """
+    try:
+        area = float(coloc_ds.attrs.get("area_intersection", "nan"))
+    except (TypeError, ValueError):
+        return False
+    return area > 0
+
+
 class GenerateColoc:
     """
     Class that generates co-locations. It can create listings of co-located products and/or generate co-location products.
@@ -509,6 +524,18 @@ class GenerateColoc:
                     if not os.path.exists(self.destination_folder):
                         os.makedirs(self.destination_folder)
                     coloc_ds = intersection.coloc_product_datasets
+                    if not _has_common_area(coloc_ds):
+                        # The footprints only touch (point / edge): there is no common
+                        # zone to compare, so no co-location product is written.
+                        logger.warning(
+                            "No co-located product written for "
+                            f"{colocation_product_path}: common zone has no area "
+                            f"(polygon_common_zone="
+                            f"{coloc_ds.attrs.get('polygon_common_zone')!r}, "
+                            f"area_intersection="
+                            f"{coloc_ds.attrs.get('area_intersection')!r})"
+                        )
+                        continue
                     coloc_ds.to_netcdf(colocation_product_path)
                     logger.info(
                         f"A co-located product have been created: {colocation_product_path}"
