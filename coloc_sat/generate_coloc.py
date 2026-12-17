@@ -125,7 +125,9 @@ class GenerateColoc:
 
         # Listing filter to restrict the files considered for co-location.
         # Used in self.get_all_comparison_files
-        listing_filter = Path(kwargs["listing_filter"]) if "listing_filter" in kwargs else None
+        listing_filter = (
+            Path(kwargs["listing_filter"]) if "listing_filter" in kwargs else None
+        )
         # self.listing_filter_line can be None.
         self.listing_filter_lines = read_listing_lines(listing_filter)
 
@@ -390,10 +392,12 @@ class GenerateColoc:
             logger.info(
                 f"Found {len(all_comparison_files)} file candidates for coloc based on dates in filenames."
             )
-            # if listing filter has been provided, filter
+            # if listing filter has been provided, filter
             if self.listing_filter_lines is not None:
                 all_comparison_files = [
-                    f for f in all_comparison_files if Path(f).resolve() in self.listing_filter_lines
+                    f
+                    for f in all_comparison_files
+                    if Path(f).resolve() in self.listing_filter_lines
                 ]
                 logger.info(
                     f"After applying listing filter, {len(all_comparison_files)} file candidates remain."
@@ -481,7 +485,17 @@ class GenerateColoc:
         The creation depends on the value of the attributes `self.colocated_files` and
         `self.product_generation(intersection)` for a specific intersection. Paths where files are written is specified
         in `self.listing_filename(intersection)` and `self.product_generation(intersection)`.
+
+        Returns
+        -------
+        int
+            0: at least one product written (or a listing-only run).
+            20: no coloc found at all.
+            21: coloc candidates existed but no product was written (all had a
+            zero-area common zone).
         """
+        written = 0
+        skipped_zero_area = 0
         if self.colocated_files:
             for colocated_file in self.colocated_files:
                 intersection = self.intersections[colocated_file]
@@ -527,6 +541,7 @@ class GenerateColoc:
                     if not _has_common_area(coloc_ds):
                         # The footprints only touch (point / edge): there is no common
                         # zone to compare, so no co-location product is written.
+                        skipped_zero_area += 1
                         logger.warning(
                             "No co-located product written for "
                             f"{colocation_product_path}: common zone has no area "
@@ -537,6 +552,7 @@ class GenerateColoc:
                         )
                         continue
                     coloc_ds.to_netcdf(colocation_product_path)
+                    written += 1
                     logger.info(
                         f"A co-located product have been created: {colocation_product_path}"
                     )
@@ -545,4 +561,9 @@ class GenerateColoc:
                 "No coloc file has been produced, probably because no coloc has been found."
             )
             return 20
+        if written == 0 and skipped_zero_area > 0:
+            logger.warning(
+                "No co-location product written: all candidates had a zero-area common zone."
+            )
+            return 21
         return 0
