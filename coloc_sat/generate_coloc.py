@@ -110,7 +110,7 @@ class GenerateColoc:
 
         # Listing filter to restrict the files considered for co-location.
         # Used in self.get_all_comparison_files
-        listing_filter = Path(kwargs["listing_filter"]) if "listing_filter" in kwargs else None
+        listing_filter = Path(kwargs["listing_filter"]) if kwargs.get("listing_filter") is not None else None
         # self.listing_filter_line can be None.
         self.listing_filter_lines = read_listing_lines(listing_filter)
 
