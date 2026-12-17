@@ -3,6 +3,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 import numpy as np
+import xarray as xr
 import pyproj
 from shapely import MultiPolygon
 from shapely.affinity import translate
@@ -184,10 +185,17 @@ def get_footprint_from_ll_ds(acquisition, ds=None, start_date=None, stop_date=No
         ds = extract_times_dataset(
             acquisition, dataset=ds, start_date=start_date, stop_date=stop_date
         )
-    flatten_lon = ds[acquisition.longitude_name].data.flatten()
-    logger.debug(f"[get_footprint_from_ll_ds] dataset lon range: {ds[acquisition.longitude_name].min().values} to {ds[acquisition.longitude_name].max().values}")
-
-    flatten_lat = ds[acquisition.latitude_name].data.flatten()
+    lon_da = ds[acquisition.longitude_name]
+    lat_da = ds[acquisition.latitude_name]
+    logger.debug(f"[get_footprint_from_ll_ds] dataset lon range: {lon_da.min().values} to {lon_da.max().values}")
+    # Pair each longitude with its latitude. On a regular grid with 1D coordinates
+    # (lon(lon), lat(lat), e.g. SMOS/SMAP daily L3) broadcasting builds the full lon x lat
+    # grid; zipping the raw 1D arrays would give a diagonal line (zero-area footprint).
+    # On a 2D swath (lon/lat on the same dims) broadcasting is a no-op, so the cost stays
+    # O(N) (see #33).
+    lon_da, lat_da = xr.broadcast(lon_da, lat_da)
+    flatten_lon = lon_da.data.flatten()
+    flatten_lat = lat_da.data.flatten()
     mpt_coords = [
         (lon, lat)
         for lon, lat in zip(flatten_lon, flatten_lat)
