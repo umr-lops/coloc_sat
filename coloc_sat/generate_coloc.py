@@ -18,6 +18,21 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 
+def _has_common_area(coloc_ds):
+    """
+    True if the co-location dataset has a common zone with a strictly positive area.
+
+    The written common zone (`polygon_common_zone`) can degenerate to a POINT or a
+    LINESTRING (area 0) when the two footprints only touch, e.g. a SAR swath against
+    the edge of a daily regular grid cell.
+    """
+    try:
+        area = float(coloc_ds.attrs.get("area_intersection", "nan"))
+    except (TypeError, ValueError):
+        return False
+    return area > 0
+
+
 class GenerateColoc:
     """
     Class that generates co-locations. It can create listings of co-located products and/or generate co-location products.
@@ -375,10 +390,12 @@ class GenerateColoc:
             logger.info(
                 f"Found {len(all_comparison_files)} file candidates for coloc based on dates in filenames."
             )
-            # if listing filter has been provided, filter
+            # if listing filter has been provided, filter
             if self.listing_filter_lines is not None:
                 all_comparison_files = [
-                    f for f in all_comparison_files if Path(f).resolve() in self.listing_filter_lines
+                    f
+                    for f in all_comparison_files
+                    if Path(f).resolve() in self.listing_filter_lines
                 ]
                 logger.info(
                     f"After applying listing filter, {len(all_comparison_files)} file candidates remain."
@@ -466,7 +483,17 @@ class GenerateColoc:
         The creation depends on the value of the attributes `self.colocated_files` and
         `self.product_generation(intersection)` for a specific intersection. Paths where files are written is specified
         in `self.listing_filename(intersection)` and `self.product_generation(intersection)`.
+
+        Returns
+        -------
+        int
+            0: at least one product written (or a listing-only run).
+            20: no coloc found at all.
+            21: coloc candidates existed but no product was written (all had a
+            zero-area common zone).
         """
+        written = 0
+        skipped_zero_area = 0
         if self.colocated_files:
             for colocated_file in self.colocated_files:
                 intersection = self.intersections[colocated_file]
@@ -509,7 +536,21 @@ class GenerateColoc:
                     if not os.path.exists(self.destination_folder):
                         os.makedirs(self.destination_folder)
                     coloc_ds = intersection.coloc_product_datasets
+                    if not _has_common_area(coloc_ds):
+                        # The footprints only touch (point / edge): there is no common
+                        # zone to compare, so no co-location product is written.
+                        skipped_zero_area += 1
+                        logger.warning(
+                            "No co-located product written for "
+                            f"{colocation_product_path}: common zone has no area "
+                            f"(polygon_common_zone="
+                            f"{coloc_ds.attrs.get('polygon_common_zone')!r}, "
+                            f"area_intersection="
+                            f"{coloc_ds.attrs.get('area_intersection')!r})"
+                        )
+                        continue
                     coloc_ds.to_netcdf(colocation_product_path)
+                    written += 1
                     logger.info(
                         f"A co-located product have been created: {colocation_product_path}"
                     )
@@ -518,4 +559,9 @@ class GenerateColoc:
                 "No coloc file has been produced, probably because no coloc has been found."
             )
             return 20
+        if written == 0 and skipped_zero_area > 0:
+            logger.warning(
+                "No co-location product written: all candidates had a zero-area common zone."
+            )
+            return 21
         return 0
