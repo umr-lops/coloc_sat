@@ -48,3 +48,28 @@ def test_point_cloud_is_linear_not_quadratic(monkeypatch):
         f"MultiPoint received {seen['n']} points for a {n}-point swath "
         f"=> cartesian product(lon, lat) (N²={n * n}) instead of zip (N={n})."
     )
+
+
+def _regular_grid(nlon=40, nlat=20):
+    """A regular grid with 1D coordinates on different dims (SMOS/SMAP daily L3 layout)."""
+    lon = np.linspace(-60.0, -50.0, nlon)
+    lat = np.linspace(10.0, 15.0, nlat)
+    return xr.Dataset(coords={"lon": ("lon", lon), "lat": ("lat", lat)})
+
+
+def test_regular_grid_1d_coords_gives_grid_area():
+    """1D lon(lon)/lat(lat) must give the grid area, not a diagonal line (zip of 1D arrays)."""
+    fp = get_footprint_from_ll_ds(_FakeAcq(), _regular_grid())
+    assert fp.geom_type == "Polygon"
+    assert np.isclose(fp.area, 10.0 * 5.0)
+
+
+def test_swath_footprint_unchanged_by_broadcast():
+    """On a 2D swath, the footprint is the convex hull of the (lon, lat) pairs, as before."""
+    from shapely.geometry import MultiPoint
+
+    ds = _swath()
+    expected = MultiPoint(
+        list(zip(ds["lon"].values.ravel(), ds["lat"].values.ravel()))
+    ).convex_hull
+    assert get_footprint_from_ll_ds(_FakeAcq(), ds).equals(expected)
